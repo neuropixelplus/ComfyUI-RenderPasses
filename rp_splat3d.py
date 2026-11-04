@@ -15,6 +15,7 @@ import json
 import os
 import re
 import threading
+import time
 
 from . import rp_splat
 
@@ -41,7 +42,18 @@ def _guarda(carpeta, **kw):
     tmp = "%s.tmp_%d" % (f, threading.get_ident())
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(kw, fh, ensure_ascii=False)
-    os.replace(tmp, f)
+    # Windows refuses os.replace while the page is reading the status file at that instant; that error used to kill the whole job
+    # (a 100-layer PSD stopped at "layer 45 of 100"). Retry, and if it still fails, go on: the status file is only a progress note
+    for _ in range(10):
+        try:
+            os.replace(tmp, f)
+            return
+        except OSError:
+            time.sleep(0.05)
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
 
 
 def _ultimo(carpeta, prefijo):

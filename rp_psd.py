@@ -21,6 +21,7 @@ import json
 import os
 import re
 import threading
+import time
 
 EXT_PSD = (".psd", ".psb")
 EXT_MASCARA = (".png", ".tif", ".tiff")
@@ -30,6 +31,11 @@ _CIELO = re.compile(r"(^|[\W_])(sky|skies|cielo)($|[\W_\d])", re.I)   # also "l0
 _OMITIR = ("adjustment", "group", "psdimage")
 # Atmosphere and effect layers (fog, haze, VFX glows, cast shadows) are not objects: they neither own pixels nor hide what is under them.
 # Recognised by name, by a blend mode other than normal, or by a very low opacity.
+# Camera guides, overscan frames, reference and layout layers are never objects (production PSDs often keep CAMERA A / B frames
+# visible). Any folder of the layer's path counts.
+_GUIA = re.compile(r"(c[aá]mara|camera|^cam\b|overscan|safe ?(area|frame)|gu[ií]a|guide|referencia|reference|^ref\b|lay ?3d|layout|boceto|"
+                   r"sketch|encuadre)", re.I)
+FILTRO = "psd_filtro.json"     # the user's per-plate layer filter: {"capas": {layer path: true (object) / false (left out)}}
 _EFECTO = re.compile(r"(fog|niebla|neblina|bruma|haze|mist|vfx|glow|shadow|sombra|atmos)|(^|[\W_])fx($|[\W_\d])", re.I)
 _MEZCLA_OBJETO = ("NORMAL", "PASS_THROUGH", "DISSOLVE")
 
@@ -60,7 +66,18 @@ def guardar_estado(carpeta, **kw):
     tmp = "%s.tmp_%d" % (f, threading.get_ident())
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(kw, fh, ensure_ascii=False)
-    os.replace(tmp, f)
+    # Windows refuses os.replace while the page is reading the status file at that instant; that error used to kill the whole job
+    # (a 100-layer PSD stopped at "layer 45 of 100"). Retry, and if it still fails, go on: the status file is only a progress note
+    for _ in range(10):
+        try:
+            os.replace(tmp, f)
+            return
+        except OSError:
+            time.sleep(0.05)
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
 
 
 # ───────── reading the PSD ─────────
@@ -115,6 +132,51 @@ def es_efecto(capa, nombre):
     if _opacidad(capa) < 0.3:
         return "opacity %d %%" % round(_opacidad(capa) * 100)
     return ""
+
+
+def tipo_auto(capa, nombre):
+    """("guia" | "efecto" | "objeto", reason): camera guide by any folder name, effect by name / blend mode / opacity, otherwise object."""
+    for parte in nombre.split("/"):
+        if _GUIA.search(parte.strip()):
+            return "guia", "guide “%s”" % parte.strip()
+    m = es_efecto(capa, nombre)
+    return ("efecto", m) if m else ("objeto", "")
+
+
+def leer_filtro(carpeta):
+    """{layer path: True (object) / False (left out)} chosen by hand for this plate; layers not listed follow tipo_auto."""
+    try:
+        with open(os.path.join(carpeta, FILTRO), encoding="utf-8") as f:
+            d = json.load(f)
+        return {str(k): bool(v) for k, v in (d.get("capas") or {}).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def es_objeto(capa, nombre, filtro=None, efectos=False):
+    """"" when the layer is an object, or why it is set aside (guide, effect, switched off in the filter)."""
+    if filtro and nombre in filtro:
+        return "" if filtro[nombre] else "switched off in the layer filter"
+    t, m = tipo_auto(capa, nombre)
+    if t == "guia" or (t == "efecto" and not efectos):
+        return m
+    return ""
+
+
+def lista_capas(ruta_psd, carpeta=None):
+    """Visible layers for the layer-filter panel, top to bottom: {lienzo, capas: [{ruta, tipo, motivo, modo, opacidad, area, objeto}]}."""
+    from psd_tools import PSDImage
+    psd = PSDImage.open(ruta_psd)
+    W, H = psd.width, psd.height
+    filtro = leer_filtro(carpeta) if carpeta else {}
+    out = []
+    for capa, nombre, _ in reversed(hojas(psd)):
+        t, m = tipo_auto(capa, nombre)
+        x0, y0, x1, y1 = capa.bbox
+        area = max(0, min(x1, W) - max(x0, 0)) * max(0, min(y1, H) - max(y0, 0)) / float(W * H)
+        out.append({"ruta": nombre, "tipo": t, "motivo": m, "modo": getattr(getattr(capa, "blend_mode", None), "name", "NORMAL").lower(),
+                    "opacidad": round(_opacidad(capa) * 100), "area": round(area, 4), "objeto": filtro.get(nombre, t == "objeto")})
+    return {"lienzo": [W, H], "capas": out}
 
 
 def _opacidad(capa):
@@ -224,7 +286,7 @@ def alfa_capa(capa, sx, sy, W, H, x0=0.0, y0=0.0):
     return np.clip(A * _opacidad(capa), 0, 1).astype(np.float32)
 
 
-def coberturas(ruta_psd, W, H, texto=False, avance=None, beauty=None, efectos=False):
+def coberturas(ruta_psd, W, H, texto=False, avance=None, beauty=None, efectos=False, filtro=None):
     """→ (names, parent groups, top groups, coverage (n, H, W) summing to 1, warnings, (psd W, psd H), frame on the canvas or None).
     beauty (BGR array of the plate) lets the plate be found inside a PSD with overscan (see encuadre)."""
     import numpy as np
@@ -262,7 +324,7 @@ def coberturas(ruta_psd, W, H, texto=False, avance=None, beauty=None, efectos=Fa
     for i, (capa, nombre, grupos) in enumerate(L):
         if avance:
             avance("Reading layer %d of %d: %s…" % (i + 1, len(L), nombre))
-        motivo = "" if efectos else es_efecto(capa, nombre)
+        motivo = es_objeto(capa, nombre, filtro, efectos)
         if motivo:
             apartadas.append("%s (%s)" % (nombre.split("/")[-1], motivo))
             continue
@@ -272,7 +334,8 @@ def coberturas(ruta_psd, W, H, texto=False, avance=None, beauty=None, efectos=Fa
             continue
         alfas.append((nombre, grupos, a))
     if apartadas:
-        avisos.append("%d atmosphere/effect layers are not objects and do not hide what is under them: %s" % (len(apartadas), ", ".join(apartadas)))
+        avisos.append("%d layers are not objects (effects, camera guides or switched off in the filter) and do not hide what is under them: %s"
+                      % (len(apartadas), ", ".join(apartadas)))
     if not alfas:
         raise ValueError("every visible layer of the PSD is empty")
     if avance:
@@ -318,7 +381,18 @@ def _guarda(carpeta, archivo, **kw):
     tmp = "%s.tmp_%d" % (f, threading.get_ident())
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(kw, fh, ensure_ascii=False)
-    os.replace(tmp, f)
+    # Windows refuses os.replace while the page is reading the status file at that instant; that error used to kill the whole job
+    # (a 100-layer PSD stopped at "layer 45 of 100"). Retry, and if it still fails, go on: the status file is only a progress note
+    for _ in range(10):
+        try:
+            os.replace(tmp, f)
+            return
+        except OSError:
+            time.sleep(0.05)
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
 
 
 # ───────── flat-colour mask + legend ─────────
@@ -389,7 +463,7 @@ def capas_desde_fuente(carpeta, beauty, escribir):
             raise ValueError("cannot read the plate's beauty")
         H, W = Bh.shape[:2]
         if F[0] == "psd":
-            nombres, padres, sup, S, avisos, lienzo, marco = coberturas(F[1], W, H, False, avance, Bh)
+            nombres, padres, sup, S, avisos, lienzo, marco = coberturas(F[1], W, H, False, avance, Bh, filtro=leer_filtro(carpeta))
         else:
             nombres, padres, sup, S, avisos = coberturas_mascara(F[1], F[2], W, H)
             lienzo, marco = None, None

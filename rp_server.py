@@ -4066,6 +4066,168 @@ def _capas_fuente_en_fondo(lote, carpeta, beauty):
     _en_fondo(lote, tarea())
 
 
+# ───────── PSD layer filter (which layers are objects) ─────────
+# GET lists the PSD's visible layers with their automatic type (object / effect / camera guide) and what was chosen; POST saves
+# psd_filtro.json in the plate's pass folder and, with "rehacer", rebuilds Cryptomatte + Objects. Guides (CAMERA, OVERSCAN, REFERENCE,
+# layout…) and effects (fog, glows, screen/multiply light) are left out automatically; the filter only stores the hand-made changes.
+def _bg_pases(q):
+    lote, motor, stem = (str(q.get(k) or "") for k in ("lote", "motor", "bg"))
+    if not _RX_LOTE.match(lote):
+        return None, None
+    L = _leer_lote(lote)
+    if not L or not _fuente_pases(L, motor) or stem not in [b["stem"] for b in L.get("bgs", [])]:
+        return None, None
+    return _dir_pases(lote, motor, stem), _salida(lote, motor, stem)
+
+
+@R.get("/renderpasses/psd_capas")
+async def r_psd_capas(request):
+    if not comun.es_local(request):
+        return web.json_response({"error": "local requests only"}, status=403)
+    carpeta, _ = _bg_pases(request.query)
+    if not carpeta:
+        return web.json_response({"error": "plate not found in the batch"}, status=404)
+    F = rp_psd.fuente(carpeta)
+    if not F or F[0] != "psd":
+        return web.json_response({"capas": [], "psd": None})
+    cache = os.path.join(carpeta, "psd_lista.json")
+    firma = "%s|%d|%d" % (os.path.basename(F[1]), os.path.getsize(F[1]), int(os.path.getmtime(F[1])))
+    d = None
+    try:
+        with open(cache, encoding="utf-8") as f:
+            d = json.load(f)
+        if d.get("firma") != firma:
+            d = None
+    except (OSError, ValueError):
+        d = None
+    if d is None:                                     # reading a 1 GB PSB takes a while: once per file
+        try:
+            d = await asyncio.to_thread(rp_psd.lista_capas, F[1])
+        except Exception as e:
+            return web.json_response({"error": "cannot read the PSD: %s" % e}, status=500)
+        d["firma"] = firma
+        comun.escribir_json(cache, d)
+    filtro = rp_psd.leer_filtro(carpeta)
+    for c in d["capas"]:
+        c["objeto"] = filtro.get(c["ruta"], c["tipo"] == "objeto")
+    return web.json_response({"psd": os.path.basename(F[1]), "lienzo": d.get("lienzo"), "capas": d["capas"]})
+
+
+@R.post("/renderpasses/psd_filtro")
+async def r_psd_filtro(request):
+    if not comun.es_local(request):
+        return web.json_response({"error": "local requests only"}, status=403)
+    d = await request.json()
+    carpeta, beauty = _bg_pases(d)
+    if not carpeta:
+        return web.json_response({"error": "plate not found in the batch"}, status=404)
+    capas = d.get("capas") if isinstance(d.get("capas"), dict) else {}
+    comun.escribir_json(os.path.join(carpeta, rp_psd.FILTRO), {"capas": {str(k)[:400]: bool(v) for k, v in list(capas.items())[:5000]}})
+    rehace = bool(d.get("rehacer")) and rp_psd.fuente(carpeta) and beauty and os.path.isfile(beauty)
+    if rehace:
+        rp_psd.guardar_estado(carpeta, estado="queued…", elementos=[])
+        _capas_fuente_en_fondo(str(d.get("lote")), carpeta, beauty)
+    return web.json_response({"ok": True, "rehace": bool(rehace), "cambiadas": len(capas)})
+
+
+# ───────── Order PSD (rp_ordenar) ─────────
+# POST psd_ordenar writes psd_ordenado.psd in the plate's pass folder (one layer per named element, grouped by plane) with a preview and the
+# report for the artist; GET psd_ordenar follows it. POST psd_usar_ordenado makes it the plate's source (the artist's PSD stays next to it as
+# psd_original.*) and rebuilds Cryptomatte + Objects.
+_ORDENAR_EN_CURSO = set()
+
+
+def _estado_ordenar(carpeta):
+    try:
+        with open(os.path.join(carpeta, "psd_ordenar.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+@R.post("/renderpasses/psd_ordenar")
+async def r_psd_ordenar(request):
+    if not comun.es_local(request):
+        return web.json_response({"error": "local requests only"}, status=403)
+    d = await request.json()
+    carpeta, _ = _bg_pases(d)
+    if not carpeta:
+        return web.json_response({"error": "plate not found in the batch"}, status=404)
+    F = rp_psd.fuente(carpeta)
+    if not F or F[0] != "psd":
+        return web.json_response({"error": "this plate has no PSD: give it one first"}, status=400)
+    if carpeta in _ORDENAR_EN_CURSO:
+        return web.json_response({"ok": True, "en_curso": True})
+    try:
+        with open(os.path.join(carpeta, rp_psd.ESTADO), encoding="utf-8") as f:
+            marco = json.load(f).get("marco")
+    except (OSError, ValueError):
+        marco = None
+    prof = next((os.path.join(carpeta, x) for x in ("depth_moge.exr", "depth_z.exr") if os.path.isfile(os.path.join(carpeta, x))), None)
+    estado = os.path.join(carpeta, "psd_ordenar.json")
+
+    async def tarea():
+        _ORDENAR_EN_CURSO.add(carpeta)
+        t0 = time.time()
+        try:
+            from . import rp_ordenar
+            inf = await asyncio.to_thread(rp_ordenar.ordenar, F[1], os.path.join(carpeta, "psd_ordenado.psd"), prof,
+                                          lambda t: comun.escribir_json(estado, {"estado": t, "desde": t0}), marco)
+            comun.escribir_json(estado, {"estado": "listo", "segundos": round(time.time() - t0), "informe": inf})
+        except Exception as e:
+            print("[RenderPasses] order PSD:", e)
+            comun.escribir_json(estado, {"estado": "error: %s" % e})
+        finally:
+            _ORDENAR_EN_CURSO.discard(carpeta)
+    comun.escribir_json(estado, {"estado": "queued…", "desde": time.time()})
+    asyncio.get_running_loop().create_task(tarea())
+    return web.json_response({"ok": True})
+
+
+@R.get("/renderpasses/psd_ordenar")
+async def r_psd_ordenar_estado(request):
+    if not comun.es_local(request):
+        return web.json_response({"error": "local requests only"}, status=403)
+    carpeta, _ = _bg_pases(request.query)
+    if not carpeta:
+        return web.json_response({"error": "plate not found in the batch"}, status=404)
+    e = _estado_ordenar(carpeta)
+    sal = os.path.join(carpeta, "psd_ordenado.psd")
+    e["usando"] = any(os.path.isfile(os.path.join(carpeta, "psd_original" + x)) for x in rp_psd.EXT_PSD)
+    if os.path.isfile(sal) and str(e.get("estado")) == "listo":
+        e["psd"] = sal
+        e["mb"] = round(os.path.getsize(sal) / 1048576)
+        if os.path.isfile(os.path.join(carpeta, "psd_ordenado_preview.jpg")):
+            e["preview"] = _url(os.path.join(carpeta, "psd_ordenado_preview.jpg"), "output")
+    return web.json_response(e)
+
+
+@R.post("/renderpasses/psd_usar_ordenado")
+async def r_psd_usar_ordenado(request):
+    if not comun.es_local(request):
+        return web.json_response({"error": "local requests only"}, status=403)
+    d = await request.json()
+    carpeta, beauty = _bg_pases(d)
+    if not carpeta:
+        return web.json_response({"error": "plate not found in the batch"}, status=404)
+    sal = os.path.join(carpeta, "psd_ordenado.psd")
+    F = rp_psd.fuente(carpeta)
+    if not os.path.isfile(sal) or not F or F[0] != "psd":
+        return web.json_response({"error": "no ordered copy yet"}, status=400)
+    orig = [x for x in rp_psd.EXT_PSD if os.path.isfile(os.path.join(carpeta, "psd_original" + x))]
+    if not orig:                                      # the artist's PSD is kept once and never overwritten
+        os.replace(F[1], os.path.join(carpeta, "psd_original" + os.path.splitext(F[1])[1]))
+    else:
+        os.remove(F[1])
+    await asyncio.to_thread(shutil.copyfile, sal, os.path.join(carpeta, "psd_fuente.psd"))
+    if os.path.isfile(os.path.join(carpeta, "psd_lista.json")):  # the layer list was the old PSD's
+        os.remove(os.path.join(carpeta, "psd_lista.json"))
+    if beauty and os.path.isfile(beauty):
+        rp_psd.guardar_estado(carpeta, estado="queued…", psd="psd_fuente.psd", elementos=[])
+        _capas_fuente_en_fondo(str(d.get("lote")), carpeta, beauty)
+    return web.json_response({"ok": True})
+
+
 @R.post("/renderpasses/cripto_psd")
 async def r_cripto_psd(request):
     """Cryptomatte from the artist's layered PSD (rp_psd): multipart {psd, lote, motor, bg} or JSON {lote, motor, bg, ruta} (local only)."""

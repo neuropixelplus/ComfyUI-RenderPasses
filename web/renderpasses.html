@@ -323,6 +323,30 @@
   .ayuda{text-align:center;font-size:12px;color:rgba(255,255,255,.6)}
   @media (max-width:640px){.ayuda{display:none}}
   body.con-visor{overflow:hidden}
+  /* PSD layer filter / ordered PSD panels */
+  .pfiltro{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:16px}
+  .pfiltro .caja{width:min(860px,100%);max-height:min(88vh,900px);display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:18px;
+    background:rgba(18,19,24,.98);border:1px solid rgba(255,255,255,.1);box-shadow:0 24px 60px rgba(0,0,0,.6);color:var(--tinta)}
+  .pfiltro .cab{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .pfiltro .cab b{font-size:15px;flex:1 1 auto}
+  .pfiltro .chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .pfiltro .chip{padding:5px 10px;border-radius:99px;border:1px solid rgba(255,255,255,.12);background:transparent;color:var(--tinta-2);font:12px var(--font-sans);cursor:pointer}
+  .pfiltro .chip.on{background:rgba(216,255,62,.14);border-color:rgba(216,255,62,.5);color:var(--tinta)}
+  .pfiltro .lista{overflow:auto;flex:1 1 auto;border-radius:12px;background:var(--hundido);padding:6px}
+  .pfiltro .g{margin:4px 0}
+  .pfiltro .g>summary{cursor:pointer;padding:6px 8px;border-radius:8px;font-size:12.5px;color:var(--tinta-2);display:flex;gap:8px;align-items:center}
+  .pfiltro .g>summary:hover{background:rgba(255,255,255,.04)}
+  .pfiltro .g>summary em{font-style:normal;color:var(--tinta-3);font-size:11px;margin-left:auto}
+  .pfiltro .f{display:flex;align-items:center;gap:8px;padding:4px 8px 4px 26px;border-radius:8px;font-size:12.5px}
+  .pfiltro .f:hover{background:rgba(255,255,255,.04)}
+  .pfiltro .f.fuera .n{color:var(--tinta-3);text-decoration:line-through}
+  .pfiltro .f .n{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pfiltro .t{font-size:10.5px;padding:2px 7px;border-radius:99px;white-space:nowrap}
+  .pfiltro .t.objeto{background:rgba(120,200,255,.12);color:#9fd4ff} .pfiltro .t.efecto{background:rgba(255,190,90,.14);color:#ffc977}
+  .pfiltro .t.guia{background:rgba(255,110,160,.14);color:#ff9cc0} .pfiltro .t.cambio{background:rgba(216,255,62,.16);color:#e6ff8a}
+  .pfiltro .m{font-size:10.5px;color:var(--tinta-3);white-space:nowrap;font-family:var(--font-mono)}
+  .pfiltro .pie{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .pfiltro .pie span{flex:1 1 240px;font-size:12px;color:var(--tinta-2)}
 </style>
 </head>
 <body class="v-app">
@@ -1019,7 +1043,7 @@ async function verPases() {
   if (f !== firmaP) {
     firmaP = f;
     $("#pRes").innerHTML = P.bgs.map((b) => `<article class="bg" data-beauty="${esc(b.beauty || "")}" data-original="${esc(b.original || "")}" data-depth="${esc(b.pases.depth_afinado || b.pases.depth || "")}" data-pos="${esc(b.pases.moge_position || b.pases.position || "")}" data-bg="${esc(b.nombre)}"><div class="h"><b>${esc(b.nombre)}${(b.luz || {}).lado ? ` <span class="pq" data-tip="Key light estimated from the MoGe normals and the raw lighting: azimuth ${b.luz.azimut}°, elevation ${b.luz.elevacion}°, key/fill ratio ${b.luz.proporcion}. Use it to light characters to match the plate"><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${esc(b.luz.key)};vertical-align:middle"></i> key ${esc(enUI(b.luz.lado))}, ${Math.round(b.luz.elevacion)}° · <i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${esc(b.luz.relleno)};vertical-align:middle"></i> fill</span>` : ""}${(b.moge || {}).fov_x ? ` <span class="pq" data-tip="Lens estimated by MoGe for this plate (full-frame equivalent)">lens ≈ ${Math.round(b.moge.focal_35mm)} mm · ${b.moge.fov_x}°</span>` : ""}</b>
-      <span class="lacc"><button type="button" class="v-btn chico" data-psd="${esc(b.stem || "")}" data-tip="The production Cryptomatte: give the artist's layered PSD of this plate (.psd or .psb, up to 1.2 GB, overscan is fine), or a flat-colour ID mask (.png) together with its legend (.json: [{name, color, group?, material?}]). Each layer becomes one ID with its name and the artist's clean edges; the same layers also give the Objects and one matte per layer, and the parallax planes follow them. Replaces the AI Cryptomatte and Objects of this plate; “Extract passes” rebuilds them from this source">Layers from PSD / mask…</button>${b.pases._cripto_psd ? `<button type="button" class="v-btn chico" data-psd-quitar="${esc(b.stem || "")}" data-tip="Forget this plate's PSD / mask: the next “Extract passes” with Cryptomatte or Objects uses the AI again">Back to AI</button>` : ""}${(b.paralaje || []).length ? `<button type="button" class="v-btn chico" data-plx="${esc(b.nombre)}" data-tip="The parallax planes stacked: move the mouse (or let it move on its own) to see the 2.5D camera move">View parallax</button>${splatChip(b)}${splat3dChip(b)}` : ""}${(b.nuke || {}).exr ? `<a class="v-btn chico" href="${esc(b.nuke.exr)}" download data-tip="A single multi-layer EXR with every pass of this plate (linear beauty, albedo, raw lighting, P, depth.Z, normals, fog, AI passes and Cryptomatte) · ${esc(b.nuke.carpeta || "")}">Multi-layer EXR ↓</a><a class="v-btn chico" href="${esc(b.nuke.nk)}" download data-tip="Nuke script that reads the multi-layer EXR: rebuilds the beauty (albedo × raw lighting) with Cryptomatte and ZDefocus ready · in ${esc(b.nuke.carpeta || "")}">Nuke .nk ↓</a>` : ""}${(b.exr || {}).beauty_hdr ? `<button type="button" class="v-btn chico" data-compo="${esc(b.nombre)}" data-tip="HDR comp in nodes: Beauty HDR + the HDR passes (gain, floor), exposure and false color, in true float. Saves the final EXR">HDR Compo</button>` : ""}${CAP.hdr_ltx ? `<button type="button" class="v-btn chico" data-hdrltx="${esc(b.nombre)}" data-tip="Specular, highlights, reflections, emission, SSS and fill to HDR EXR with LTX 2.5 (ACEScg), one at a time (~5 min each). Each pass's “HDR ↓” chip then becomes the LTX one. Needs the LTX 2.5 module, which this package does not bundle">HDR with LTX</button>` : ""}<button type="button" class="v-btn chico" data-esc-todos="1" title="Image passes with SeedVR2; depth, normals and mattes with clean (non-AI) scaling">⤢ Upscale all passes to 4K</button></span></div><div class="rejilla">
+      <span class="lacc"><button type="button" class="v-btn chico" data-psd="${esc(b.stem || "")}" data-tip="The production Cryptomatte: give the artist's layered PSD of this plate (.psd or .psb, up to 1.2 GB, overscan is fine), or a flat-colour ID mask (.png) together with its legend (.json: [{name, color, group?, material?}]). Each layer becomes one ID with its name and the artist's clean edges; the same layers also give the Objects and one matte per layer, and the parallax planes follow them. Replaces the AI Cryptomatte and Objects of this plate; “Extract passes” rebuilds them from this source">Layers from PSD / mask…</button>${b.pases._cripto_psd ? `<button type="button" class="v-btn chico" data-psd-quitar="${esc(b.stem || "")}" data-tip="Forget this plate's PSD / mask: the next “Extract passes” with Cryptomatte or Objects uses the AI again">Back to AI</button>` : ""}${/\.ps[db]$/i.test(b.pases._cripto_psd || "") ? `<button type="button" class="v-btn chico" data-psd-filtro="${esc(b.stem || "")}" data-tip="Which PSD layers are objects: camera guides, overscan and reference layers and effects (fog, glows, screen/multiply light) are left out automatically; fix it here layer by layer, saved for this plate">Layer filter…</button><button type="button" class="v-btn chico" data-psd-ordenar="${esc(b.stem || "")}" data-tip="A clean copy of this plate's PSD: one layer per element with the artist's name, grouped into foreground / midground / background, with guides and large effects set aside; plus a report for the artist (unnamed, empty and giant layers, visible guides). The artist's PSD is not touched">Order PSD…</button>` : ""}${(b.paralaje || []).length ? `<button type="button" class="v-btn chico" data-plx="${esc(b.nombre)}" data-tip="The parallax planes stacked: move the mouse (or let it move on its own) to see the 2.5D camera move">View parallax</button>${splatChip(b)}${splat3dChip(b)}` : ""}${(b.nuke || {}).exr ? `<a class="v-btn chico" href="${esc(b.nuke.exr)}" download data-tip="A single multi-layer EXR with every pass of this plate (linear beauty, albedo, raw lighting, P, depth.Z, normals, fog, AI passes and Cryptomatte) · ${esc(b.nuke.carpeta || "")}">Multi-layer EXR ↓</a><a class="v-btn chico" href="${esc(b.nuke.nk)}" download data-tip="Nuke script that reads the multi-layer EXR: rebuilds the beauty (albedo × raw lighting) with Cryptomatte and ZDefocus ready · in ${esc(b.nuke.carpeta || "")}">Nuke .nk ↓</a>` : ""}${(b.exr || {}).beauty_hdr ? `<button type="button" class="v-btn chico" data-compo="${esc(b.nombre)}" data-tip="HDR comp in nodes: Beauty HDR + the HDR passes (gain, floor), exposure and false color, in true float. Saves the final EXR">HDR Compo</button>` : ""}${CAP.hdr_ltx ? `<button type="button" class="v-btn chico" data-hdrltx="${esc(b.nombre)}" data-tip="Specular, highlights, reflections, emission, SSS and fill to HDR EXR with LTX 2.5 (ACEScg), one at a time (~5 min each). Each pass's “HDR ↓” chip then becomes the LTX one. Needs the LTX 2.5 module, which this package does not bundle">HDR with LTX</button>` : ""}<button type="button" class="v-btn chico" data-esc-todos="1" title="Image passes with SeedVR2; depth, normals and mattes with clean (non-AI) scaling">⤢ Upscale all passes to 4K</button></span></div><div class="rejilla">
       ${b.beauty ? `<figure class="cuadro orig"><button type="button" class="pase" data-src="${esc(b.beauty)}" data-nom="Beauty · ${esc(nombreMotor(motor))}"><img src="${esc(b.beauty)}" loading="lazy" alt=""></button><figcaption>Beauty · ${esc(nombreMotor(motor))}</figcaption></figure>` : ""}
       ${b.pases._hdr ? `<div class="vacio">Beauty HDR: ${esc(enUI(b.pases._hdr))}</div>` : ""}
       ${b.pases._hdr_ltx ? `<div class="vacio">Pass HDR: ${esc(enUI(b.pases._hdr_ltx))}</div>` : ""}
@@ -1264,6 +1288,148 @@ document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("#p
 $("#pRes").addEventListener("click", (ev) => { const t = ev.target.closest("button[data-plx]"); if (!t || !PULT) return; const b = PULT.bgs.find((x) => x.nombre === t.dataset.plx); if (b) plxAbrir(b); });
 // Cryptomatte from the artist's layered PSD: pick the file, upload it with progress; the server builds the EXR in the background and the
 // plate's Cryptomatte card then reads "from PSD · N layers"
+// Layer filter: which PSD layers are objects (camera guides and effects are left out automatically; fix it here, layer by layer)
+const PF = { capas: [], ver: "todas", busca: "", stem: "", psd: "" };
+const TIPO = { objeto: "object", efecto: "✨ effect", guia: "🎥 guide" };
+const grupoPF = (ruta) => { const p = ruta.split("/"); return p.length > 1 ? p.slice(0, Math.min(2, p.length - 1)).join(" / ") : "(no folder)"; };
+const cambiadaPF = (c) => c.objeto !== (c.tipo === "objeto");
+const vePF = (c) => (PF.ver === "todas" || (PF.ver === "cambiadas" ? cambiadaPF(c) : c.tipo === PF.ver)) && (!PF.busca || c.ruta.toLowerCase().includes(PF.busca.toLowerCase()));
+$("#pRes").addEventListener("click", async (ev) => {
+  const t = ev.target.closest("button[data-psd-filtro]"); if (!t || !PULT) return; ev.stopPropagation();
+  V.aviso("Reading the PSD's layers… (a large PSB takes ~30 s the first time)", 4000);
+  try {
+    const q = new URLSearchParams({ lote: PULT.lote, motor: PULT.motor, bg: t.dataset.psdFiltro });
+    const r = await fetch("/renderpasses/psd_capas?" + q); const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    if (!d.psd) { V.aviso("This plate has no PSD: give it one with “Layers from PSD / mask…”", 5000); return; }
+    Object.assign(PF, { capas: d.capas, stem: t.dataset.psdFiltro, psd: d.psd, ver: "todas", busca: "" }); abrePF();
+  } catch (er) { V.aviso("Cannot read the PSD: " + er.message, 6000); }
+});
+function abrePF() {
+  document.querySelector(".pfiltro")?.remove();
+  const el = document.createElement("div"); el.className = "pfiltro";
+  el.innerHTML = `<div class="caja" role="dialog" aria-label="PSD layer filter">
+    <div class="cab"><b>Layer filter · ${esc(PF.stem)}</b><span class="m">${esc(PF.psd)}</span>
+      <button type="button" class="v-btn chico" data-x>Close</button></div>
+    <div class="chips" data-ver></div>
+    <div class="chips"><input class="entrada" data-busca placeholder="Find a layer or folder…" style="flex:1 1 220px;min-height:32px;height:32px;font-size:12.5px">
+      <button type="button" class="chip" data-todo="efecto" title="Leave every effect layer out of the Cryptomatte">✨ Effects out</button>
+      <button type="button" class="chip" data-todo="guia" title="Leave every camera guide / overscan / reference layer out">🎥 Guides out</button>
+      <button type="button" class="chip" data-auto title="Back to the automatic choice (name, blend mode, opacity)">↺ Automatic</button></div>
+    <div class="lista"></div>
+    <div class="pie"><span data-resumen></span>
+      <button type="button" class="v-btn chico" data-guardar>Save</button>
+      <button type="button" class="v-btn chico pri" data-rehacer>Save and rebuild Cryptomatte</button></div></div>`;
+  document.body.appendChild(el);
+  const pinta = () => {
+    const n = { todas: PF.capas.length, objeto: 0, efecto: 0, guia: 0, cambiadas: 0 };
+    PF.capas.forEach((c) => { n[c.tipo]++; if (cambiadaPF(c)) n.cambiadas++; });
+    el.querySelector("[data-ver]").innerHTML = [["todas", "All"], ["objeto", "Objects"], ["efecto", "✨ Effects"], ["guia", "🎥 Guides"], ["cambiadas", "Changed by hand"]]
+      .map(([k, t]) => `<button type="button" class="chip${PF.ver === k ? " on" : ""}" data-v="${k}">${t} · ${n[k]}</button>`).join("");
+    const grupos = new Map();
+    PF.capas.forEach((c, i) => { if (!vePF(c)) return; const g = grupoPF(c.ruta); (grupos.get(g) || grupos.set(g, []).get(g)).push({ c, i }); });
+    el.querySelector(".lista").innerHTML = [...grupos].map(([g, xs]) => {
+      const on = xs.filter((x) => x.c.objeto).length;
+      return `<details class="g" open><summary><input type="checkbox" data-g="${esc(g)}" ${on === xs.length ? "checked" : ""} ${on && on < xs.length ? "data-medio" : ""}
+        title="The whole folder as objects or left out">${esc(g)}<em>${on} of ${xs.length} objects</em></summary>
+        ${xs.map(({ c, i }) => `<label class="f${c.objeto ? "" : " fuera"}" title="${esc(c.ruta)}${c.motivo ? " · " + esc(c.motivo) : ""}">
+          <input type="checkbox" data-i="${i}" ${c.objeto ? "checked" : ""}><span class="n">${esc(c.ruta.split("/").slice(2).join(" / ") || c.ruta.split("/").pop())}</span>
+          ${cambiadaPF(c) ? `<span class="t cambio">by hand</span>` : ""}<span class="t ${c.tipo}">${TIPO[c.tipo]}</span>
+          <span class="m">${c.modo === "normal" || c.modo === "pass_through" ? "" : esc(c.modo.replace("_", " ")) + " · "}${c.opacidad}% · ${(c.area * 100).toFixed(c.area < 0.01 ? 2 : 0)}% of frame</span></label>`).join("")}</details>`;
+    }).join("") || `<div class="f">Nothing matches.</div>`;
+    el.querySelectorAll("[data-medio]").forEach((x) => (x.indeterminate = true));
+    const obj = PF.capas.filter((c) => c.objeto).length;
+    el.querySelector("[data-resumen]").textContent = `${obj} layers will be Cryptomatte objects; ${PF.capas.length - obj} are left out (they do not hide what is under them).`;
+  };
+  el.addEventListener("click", (ev) => {
+    if (ev.target === el || ev.target.closest("[data-x]")) { el.remove(); return; }
+    if (ev.target.matches("summary input")) { ev.stopPropagation(); return; }
+    const v = ev.target.closest("[data-v]"); if (v) { PF.ver = v.dataset.v; pinta(); return; }
+    const t = ev.target.closest("[data-todo]"); if (t) { PF.capas.forEach((c) => { if (c.tipo === t.dataset.todo) c.objeto = false; }); pinta(); return; }
+    if (ev.target.closest("[data-auto]")) { PF.capas.forEach((c) => (c.objeto = c.tipo === "objeto")); pinta(); }
+  });
+  el.addEventListener("change", (ev) => {
+    const i = ev.target.dataset.i, g = ev.target.dataset.g;
+    if (i != null) PF.capas[+i].objeto = ev.target.checked;
+    else if (g != null) PF.capas.forEach((c) => { if (grupoPF(c.ruta) === g && vePF(c)) c.objeto = ev.target.checked; });
+    else return;
+    pinta();
+  });
+  el.querySelector("[data-busca]").oninput = (ev) => { PF.busca = ev.target.value; pinta(); };
+  const guarda = async (rehacer) => {
+    const capas = {}; PF.capas.forEach((c) => { if (cambiadaPF(c)) capas[c.ruta] = c.objeto; });
+    try {
+      const d = await j("/renderpasses/psd_filtro", { lote: PULT.lote, motor: PULT.motor, bg: PF.stem, capas, rehacer });
+      V.aviso(`Layer filter saved (${d.cambiadas} changed by hand)` + (d.rehace ? " · rebuilding Cryptomatte and Objects…" : " · used by the next Cryptomatte"), 5000);
+      el.remove(); if (d.rehace) { firmaP = ""; setTimeout(verPases, 2500); }
+    } catch (er) { el.querySelector("[data-resumen]").textContent = "Cannot save: " + er.message; }
+  };
+  el.querySelector("[data-guardar]").onclick = () => guarda(false);
+  el.querySelector("[data-rehacer]").onclick = () => guarda(true);
+  pinta();
+}
+// Order PSD: a clean copy of the plate's PSD (one layer per named element, grouped by plane) + a report for the artist
+const relojPO = {};
+const segPO = (s) => (s = Math.max(0, Math.round(s)), s < 60 ? s + " s" : Math.floor(s / 60) + " min " + String(s % 60).padStart(2, "0") + " s");
+const qPO = (stem) => ({ lote: PULT.lote, motor: PULT.motor, bg: stem });
+const estadoPO = async (stem) => (await fetch("/renderpasses/psd_ordenar?" + new URLSearchParams(qPO(stem)))).json();
+$("#pRes").addEventListener("click", async (ev) => {
+  const t = ev.target.closest("button[data-psd-ordenar]"); if (!t || !PULT) return; ev.stopPropagation();
+  const stem = t.dataset.psdOrdenar;
+  try { const e = await estadoPO(stem); if (e.estado === "listo" && e.preview) { abrePO(stem, e); return; } await lanzaPO(stem, t); }
+  catch (er) { V.aviso("Cannot order the PSD: " + er.message, 6000); }
+});
+async function lanzaPO(stem, boton) {
+  await j("/renderpasses/psd_ordenar", qPO(stem));
+  clearInterval(relojPO[stem]);
+  const t0 = Date.now(), b = boton || document.querySelector(`button[data-psd-ordenar="${CSS.escape(stem)}"]`), txt = b ? b.textContent : "";
+  relojPO[stem] = setInterval(async () => {
+    try {
+      const e = await estadoPO(stem), est = String(e.estado || "");
+      const btn = document.querySelector(`button[data-psd-ordenar="${CSS.escape(stem)}"]`);
+      if (est === "listo") { clearInterval(relojPO[stem]); if (btn) btn.textContent = "Order PSD…"; V.aviso(`PSD ordered in ${segPO(e.segundos || 0)}`, 4000); abrePO(stem, e); return; }
+      if (est.startsWith("error")) { clearInterval(relojPO[stem]); if (btn) btn.textContent = "Order PSD…"; V.aviso("Cannot order the PSD: " + est.slice(7), 8000); return; }
+      if (btn) btn.textContent = `Ordering · ${est} · ${segPO((Date.now() - t0) / 1000)}`;
+    } catch (er) { /* the server may be busy reading a large PSB: keep trying */ }
+  }, 1500);
+}
+function abrePO(stem, e) {
+  document.querySelector(".pfiltro")?.remove();
+  const I = e.informe || {}, els = I.elementos || [];
+  const porPlano = {}; els.forEach((x) => (porPlano[x.plano] = (porPlano[x.plano] || 0) + 1));
+  const aviso = (n, t, lista) => n ? `<li><b>${n}</b> ${t}${lista && lista.length ? `<br><span class="m">${lista.slice(0, 6).map(esc).join(" · ")}${lista.length > 6 ? " …" : ""}</span>` : ""}</li>` : "";
+  const el = document.createElement("div"); el.className = "pfiltro";
+  el.innerHTML = `<div class="caja" role="dialog" aria-label="Ordered PSD">
+    <div class="cab"><b>Ordered PSD · ${esc(stem)}</b><span class="m">${e.mb || "?"} MB · ${segPO(e.segundos || 0)}</span>
+      <button type="button" class="v-btn chico" data-x>Close</button></div>
+    <div class="lista" style="display:flex;flex-direction:column;gap:10px;padding:10px">
+      <div style="font-size:13px"><b>${I.capas || "?"} layers → ${els.length} named elements</b> in ${Object.entries(porPlano).map(([p, n]) => `${esc(p)} (${n})`).join(" · ")}.
+        Planes from ${esc(I.planos_por || "?")}. Looks ${I.diferencia_media <= 3 ? "the same as" : "almost the same as"} the original: mean difference ${I.diferencia_media}/255,
+        ${I.pixeles_distintos}% noticeable pixels (camera guides are not in the copy, and that counts).</div>
+      ${e.preview ? `<a href="${esc(e.preview)}" target="_blank"><img src="${esc(e.preview)}" alt="Preview of every element" style="width:100%;border-radius:10px"></a>` : ""}
+      <div style="font-size:12.5px"><b>For the artist</b><ul style="margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px">
+        ${aviso((I.sin_nombre || []).length, "unnamed layers (“Layer 204”, “Rectangle 11 copy”): they joined what they overlap", I.sin_nombre)}
+        ${aviso((I.vacias || []).length, "empty layers or layers outside the frame", I.vacias)}
+        ${aviso((I.guias_visibles || []).length, "visible guide groups (cameras, overscan): better hidden before delivery", I.guias_visibles)}
+        ${aviso((I.gigantes || []).length, "giant layers (more than 4× the canvas): heavy, and some tools cannot read them", I.gigantes)}
+      </ul></div>
+      <div class="m" style="white-space:normal">${esc(e.psd || "")}</div></div>
+    <div class="pie"><span>${e.usando ? "This plate already uses an ordered copy; the artist's PSD is next to it as psd_original." :
+      "“Use” makes it this plate's PSD (the artist's file is kept next to it) and rebuilds Cryptomatte and Objects with these names."}</span>
+      <button type="button" class="v-btn chico" data-otra>Order again</button>
+      <button type="button" class="v-btn chico" data-ruta>Copy path</button>
+      <button type="button" class="v-btn chico pri" data-usar>Use for this plate</button></div></div>`;
+  document.body.appendChild(el);
+  el.addEventListener("click", async (ev) => {
+    if (ev.target === el || ev.target.closest("[data-x]")) { el.remove(); return; }
+    if (ev.target.closest("[data-otra]")) { el.remove(); try { await lanzaPO(stem); } catch (er) { V.aviso("Cannot order the PSD: " + er.message, 6000); } return; }
+    if (ev.target.closest("[data-ruta]")) { try { await navigator.clipboard.writeText(e.psd || ""); ev.target.textContent = "Copied ✓"; } catch (er) { prompt("Path of the ordered PSD", e.psd || ""); } return; }
+    if (ev.target.closest("[data-usar]")) {
+      try { await j("/renderpasses/psd_usar_ordenado", qPO(stem)); el.remove(); V.aviso("Using the ordered PSD · rebuilding Cryptomatte and Objects…", 5000); firmaP = ""; setTimeout(verPases, 2500); }
+      catch (er) { el.querySelector(".pie span").textContent = "Cannot: " + er.message; }
+    }
+  });
+}
 let psdStem = "";
 $("#pRes").addEventListener("click", (ev) => { const t = ev.target.closest("button[data-psd]"); if (!t || !PULT) return; ev.stopPropagation(); psdStem = t.dataset.psd; $("#psdArch").value = ""; $("#psdArch").click(); });
 $("#psdArch").onchange = () => {
